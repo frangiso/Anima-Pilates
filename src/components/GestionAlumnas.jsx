@@ -88,11 +88,23 @@ export default function GestionAlumnas() {
     if (form.planVencimiento) {
       datos.planVencimiento = Timestamp.fromDate(new Date(form.planVencimiento + 'T12:00'))
     }
+    // Renovación: si cambia el plan, el vencimiento o suben las clases, las recuperaciones vuelven a 0
+    const alumnaActual = alumnas.find(a => a.id === editando)
+    const venciaAntes = alumnaActual?.planVencimiento
+      ? (alumnaActual.planVencimiento.toDate ? alumnaActual.planVencimiento.toDate().toISOString().split('T')[0] : alumnaActual.planVencimiento)
+      : ''
+    const esRenovacion =
+      (form.plan && form.plan !== alumnaActual?.plan) ||
+      (form.planVencimiento && form.planVencimiento !== venciaAntes) ||
+      (datos.clasesRestantes > (alumnaActual?.clasesRestantes || 0))
+    if (esRenovacion) {
+      datos.recuperacionesDisponibles = 0
+      datos.recuperacionesMes = new Date().toISOString().substring(0, 7)
+    }
     await updateDoc(doc(db, 'usuarios', editando), datos)
     invalidateAlumnas()
 
     // Si se asignó o cambió el plan, crear aviso para la alumna
-    const alumnaActual = alumnas.find(a => a.id === editando)
     if (form.plan && form.plan !== alumnaActual?.plan) {
       await addDoc(collection(db, 'avisos'), {
         alumnaId: editando,
@@ -135,6 +147,21 @@ export default function GestionAlumnas() {
       : a
     ))
     setMsg({ tipo: 'exito', texto: `Se otorgó 1 recuperación a ${alumna.nombre} ${alumna.apellido}.` })
+  }
+
+  async function resetearRecuperaciones(alumna) {
+    if (!window.confirm(`¿Poner en 0 las recuperaciones de ${alumna.nombre} ${alumna.apellido}?`)) return
+    const mesActual = new Date().toISOString().substring(0, 7)
+    await updateDoc(doc(db, 'usuarios', alumna.id), {
+      recuperacionesDisponibles: 0,
+      recuperacionesMes: mesActual
+    })
+    setAlumnas(prev => prev.map(a => a.id === alumna.id
+      ? { ...a, recuperacionesDisponibles: 0, recuperacionesMes: mesActual }
+      : a
+    ))
+    invalidateAlumnas()
+    setMsg({ tipo: 'exito', texto: `Recuperaciones de ${alumna.nombre} ${alumna.apellido} puestas en 0.` })
   }
 
   async function toggleBloqueoRecuperacion(alumna) {
@@ -273,6 +300,10 @@ export default function GestionAlumnas() {
                         <button className="btn btn-ghost" style={{ padding: '8px 14px', minHeight: 36, fontSize: '0.85rem' }}
                           onClick={() => otorgarRecuperacion(a)}>
                           + Recuperación
+                        </button>
+                        <button className="btn btn-ghost" style={{ padding: '8px 14px', minHeight: 36, fontSize: '0.85rem' }}
+                          onClick={() => resetearRecuperaciones(a)}>
+                          Rec. a 0
                         </button>
                         <button
                           className={`btn ${a.bloquearRecuperacion ? 'btn-danger' : 'btn-ghost'}`}
